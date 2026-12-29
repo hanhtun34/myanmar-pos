@@ -1,0 +1,6 @@
+{
+  "name": "မြန်မာ POS",
+  "description": "မြန်မာအရောင်းနှင့် ကုန်ပစ္စည်းစီမံခန့်ခွဲမှုစနစ် — Offline PWA နှင့် Supabase Real-Time Auto-Sync ပါဝင်သော လက်လီ/လက္ကား POS စနစ်။",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
