@@ -61,14 +61,43 @@ export function getSbConfig(): SupabaseConfig {
   };
 }
 
+export function isForbiddenSupabaseKey(key: string): boolean {
+  const k = String(key || '').trim();
+  if (!k) return false;
+  if (/^sb_secret_/i.test(k)) return true;
+  if (/service_role/i.test(k)) return true;
+  const parts = k.split('.');
+  if (parts.length === 3) {
+    try {
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const decoded =
+        typeof atob === 'function'
+          ? atob(padded)
+          : Buffer.from(padded, 'base64').toString('utf8');
+      const payload = JSON.parse(decoded) as { role?: string };
+      if (String(payload?.role || '').toLowerCase() === 'service_role') {
+        return true;
+      }
+    } catch {
+      // Non-JWT or malformed token falls through to normal validation
+    }
+  }
+  return false;
+}
+
 export function saveSbConfig(cfg: Partial<SupabaseConfig>): void {
+  const nextAnonKey = (cfg.anonKey ?? getSbConfig().anonKey ?? '').trim();
+  if (isForbiddenSupabaseKey(nextAnonKey)) {
+    throw new Error('service_role / secret key ကို Client ဘက်တွင် လုံးဝ အသုံးမပြုနိုင်ပါ။');
+  }
   try {
     const prev = getSbConfig();
     localStorage.setItem(
       SB_CFG_KEY,
       JSON.stringify({
         url: (cfg.url ?? prev.url ?? SUPABASE_DEFAULT_URL).replace(/\/+$/, ''),
-        anonKey: (cfg.anonKey ?? prev.anonKey ?? '').trim(),
+        anonKey: nextAnonKey,
         autoSync: cfg.autoSync !== undefined ? cfg.autoSync : prev.autoSync !== false,
       }),
     );

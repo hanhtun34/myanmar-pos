@@ -76,6 +76,7 @@ import {
   sbPushBackup,
   SUPABASE_DEFAULT_URL,
   getOrCreateDeviceId,
+  isForbiddenSupabaseKey,
 } from '../lib/supabaseSync';
 import {
   buildDeterministicDailySummary,
@@ -100,6 +101,12 @@ import {
   saveNotificationStore,
   snoozeNotification,
 } from '../lib/notifications';
+import {
+  shouldRenderPosShell,
+  validateFirstRunSetupForm,
+  validateForcePinForm,
+  validateLoginForm,
+} from '../lib/authValidation';
 
 const STORAGE_KEY = 'myanmar_pos_state_v1';
 const SESSION_KEY = 'myanmar_pos_session_uid_v1';
@@ -287,6 +294,7 @@ export function mountPosEngine(): () => void {
       },
     };
     const style = cfgMap[syncStatus] || cfgMap.disconnected;
+    pill.setAttribute('data-status', syncStatus);
     pill.className = `inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[10px] font-semibold whitespace-nowrap shrink-0 transition-colors ${style.pill}`;
     dot.className = `w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`;
     label.textContent = style.text;
@@ -549,10 +557,10 @@ export function mountPosEngine(): () => void {
           <div class="flex items-center justify-between gap-2 min-w-0">
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-xs font-bold text-slate-900 leading-tight">${escapeHtml(st.name)}</span>
-                <span class="text-[10px] font-medium text-slate-500 leading-tight">${escapeHtml(st.labelMm)}</span>
+                <span class="text-xs font-bold text-slate-900 leading-normal">${escapeHtml(st.name)}</span>
+                <span class="text-[10px] font-medium text-slate-500 leading-normal">${escapeHtml(st.labelMm)}</span>
               </div>
-              <p class="text-[10px] text-slate-500 leading-snug mt-0.5">${escapeHtml(st.descMm)}</p>
+              <p class="text-[10px] text-slate-500 leading-normal mt-0.5">${escapeHtml(st.descMm)}</p>
             </div>
             <span class="icon-style-check shrink-0 px-1.5 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-bold items-center gap-0.5">✓ ရွေးထား</span>
           </div>
@@ -574,11 +582,14 @@ export function mountPosEngine(): () => void {
     if (themeDrawer) themeDrawer.innerHTML = html;
     const settingsDrawer = document.getElementById('settings-icon-style-drawer');
     if (settingsDrawer) settingsDrawer.innerHTML = html;
+    const publicDrawer = document.getElementById('public-icon-style-drawer');
+    if (publicDrawer) publicDrawer.innerHTML = html;
+    const def = ICON_STYLES.find((x) => x.id === iconStyle);
+    const activeName = def ? def.name : 'Classic';
     const curLabel = document.getElementById('settings-icon-style-current');
-    if (curLabel) {
-      const def = ICON_STYLES.find((x) => x.id === iconStyle);
-      curLabel.textContent = def ? def.name : 'Classic';
-    }
+    if (curLabel) curLabel.textContent = activeName;
+    const loginCurLabel = document.getElementById('login-icon-style-current');
+    if (loginCurLabel) loginCurLabel.textContent = activeName;
     renderLucideIcons();
   }
 
@@ -593,11 +604,68 @@ export function mountPosEngine(): () => void {
       }
     }
     renderIconStylePicker();
-    renderPosCategories();
-    renderPosProducts();
-    renderProdIconPicker();
-    updateNotificationBadge();
+    if (canShowPosShell()) {
+      renderPosCategories();
+      renderPosProducts();
+      renderProdIconPicker();
+      updateNotificationBadge();
+    }
     renderLucideIcons();
+  }
+
+  function canShowPosShell(): boolean {
+    return shouldRenderPosShell({
+      hasAuthenticatedUser: Boolean(currentUser),
+      mustChangePin: Boolean(currentUser?.mustChangePin),
+    });
+  }
+
+  function setFieldError(errId: string, inputId: string, message?: string): void {
+    const errEl = document.getElementById(errId);
+    const inpEl = document.getElementById(inputId);
+    if (message) {
+      if (errEl) {
+        errEl.textContent = message;
+        errEl.classList.remove('hidden');
+      }
+      if (inpEl) {
+        inpEl.setAttribute('aria-invalid', 'true');
+        inpEl.classList.add('border-rose-500', 'ring-1', 'ring-rose-200');
+      }
+    } else {
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.classList.add('hidden');
+      }
+      if (inpEl) {
+        inpEl.removeAttribute('aria-invalid');
+        inpEl.classList.remove('border-rose-500', 'ring-1', 'ring-rose-200');
+      }
+    }
+  }
+
+  function clearSummaryError(errId: string): void {
+    const el = document.getElementById(errId);
+    if (el) {
+      el.textContent = '';
+      el.classList.add('hidden');
+    }
+  }
+
+  function clearUnauthenticatedShellDom(): void {
+    const grid = document.getElementById('pos-product-grid');
+    if (grid) grid.innerHTML = '';
+    const cats = document.getElementById('pos-category-pills');
+    if (cats) cats.innerHTML = '';
+    const cartList = document.getElementById('cart-items-list');
+    if (cartList) cartList.innerHTML = '';
+    const mBar = document.getElementById('mobile-cart-bar');
+    if (mBar) mBar.classList.add('hidden');
+    const badge = document.getElementById('alert-badge-count');
+    if (badge) {
+      badge.textContent = '';
+      badge.classList.add('hidden');
+    }
   }
 
   // ==================== THEME ENGINE ====================
@@ -817,8 +885,9 @@ export function mountPosEngine(): () => void {
         ? `"${acc.fullName}" (@${acc.username}) အကောင့်ဟောင်းကို လုံခြုံစွာ ပြောင်းလဲထားပါသည်။ ဆက်သုံးရန် အနည်းဆုံး ဂဏန်း ၆ လုံးပါ ခိုင်မာသော PIN အသစ် သတ်မှတ်ပါ။`
         : `"${acc.fullName}" (@${acc.username}) ၏ PIN သည် လုံခြုံမှုအားနည်းနေပါသည်။ ဆက်သုံးရန် ဂဏန်း ၆ လုံးအထက် PIN အသစ် ပြောင်းလဲပါ။`;
     }
-    const errEl = document.getElementById('force-pin-error');
-    if (errEl) errEl.classList.add('hidden');
+    clearSummaryError('force-pin-error');
+    setFieldError('err-force-pin', 'force-pin-new');
+    setFieldError('err-force-pin-confirm', 'force-pin-confirm');
     const p1 = document.getElementById('force-pin-new') as HTMLInputElement | null;
     const p2 = document.getElementById('force-pin-confirm') as HTMLInputElement | null;
     if (p1) p1.value = '';
@@ -830,6 +899,7 @@ export function mountPosEngine(): () => void {
 
   function updateAuthUI(): void {
     const loginScreen = $('login-screen');
+    const posShell = document.getElementById('pos-shell-root');
     const loginShopName = document.getElementById('login-shop-name');
     if (loginShopName) loginShopName.textContent = state.shop.name || 'မြန်မာ POS';
 
@@ -840,6 +910,7 @@ export function mountPosEngine(): () => void {
     const tabLoginBtn = document.getElementById('btn-auth-tab-login');
     const tabRegBtn = document.getElementById('btn-auth-tab-register');
     const forceModal = document.getElementById('modal-force-pin');
+    const showShell = canShowPosShell();
 
     // Public self-registration tab stays closed whenever an owner exists (or during first-run setup)
     if (tabRegBtn) tabRegBtn.classList.add('hidden');
@@ -847,6 +918,33 @@ export function mountPosEngine(): () => void {
     if (tabLoginBtn) {
       tabLoginBtn.textContent = needsOwnerSetup ? 'ဆိုင်ရှင်သတ်မှတ်ရန်' : 'အကောင့်ဝင်ရန်';
     }
+
+    // Never expose POS shell, sample products, prices, or actions before valid auth & PIN change
+    if (posShell) {
+      if (showShell) {
+        posShell.classList.remove('hidden');
+        posShell.classList.add('flex');
+        posShell.removeAttribute('aria-hidden');
+        posShell.removeAttribute('inert');
+      } else {
+        posShell.classList.add('hidden');
+        posShell.classList.remove('flex');
+        posShell.setAttribute('aria-hidden', 'true');
+        posShell.setAttribute('inert', '');
+        clearUnauthenticatedShellDom();
+      }
+    }
+
+    document.body.setAttribute(
+      'data-auth-state',
+      showShell
+        ? 'authenticated'
+        : needsOwnerSetup
+          ? 'setup'
+          : currentUser?.mustChangePin
+            ? 'force-pin'
+            : 'login',
+    );
 
     if (!currentUser) {
       if (forceModal) {
@@ -881,6 +979,7 @@ export function mountPosEngine(): () => void {
 
     if (currentUser.mustChangePin) {
       openForcePinModal(currentUser);
+      return;
     } else if (forceModal) {
       forceModal.classList.add('hidden');
       forceModal.classList.remove('flex');
@@ -1418,6 +1517,14 @@ export function mountPosEngine(): () => void {
   }
 
   function updateNotificationBadge(): void {
+    if (!canShowPosShell()) {
+      const badge = document.getElementById('alert-badge-count');
+      if (badge) {
+        badge.textContent = '';
+        badge.classList.add('hidden');
+      }
+      return;
+    }
     const role = getActiveRole();
     const unread = getUnreadNotificationCount(notifStore, role);
     const badge = document.getElementById('alert-badge-count');
@@ -1804,9 +1911,10 @@ export function mountPosEngine(): () => void {
   }
 
   function updateHeaderAndAlerts(): void {
+    syncShopIdentity();
+    if (!canShowPosShell()) return;
     updateHeldBadge();
     updateShiftAndCreditBadges();
-    syncShopIdentity();
     refreshNotifications(false);
   }
 
@@ -1833,6 +1941,7 @@ export function mountPosEngine(): () => void {
 
   // ==================== POS RENDER & LOGIC ====================
   function renderPosCategories(): void {
+    if (!canShowPosShell()) return;
     syncCategoryDropdowns();
     const categories = ['အားလုံး', ...getShopCategories()];
     if (!categories.includes(posCategory)) posCategory = 'အားလုံး';
@@ -1848,6 +1957,7 @@ export function mountPosEngine(): () => void {
   }
 
   function renderPosProducts(): void {
+    if (!canShowPosShell()) return;
     const grid = $('pos-product-grid');
     const q = posSearch.trim().toLowerCase();
     const filtered = state.products.filter((p) => {
@@ -2296,6 +2406,7 @@ export function mountPosEngine(): () => void {
   }
 
   function renderCart(): void {
+    if (!canShowPosShell()) return;
     const listEl = $('cart-items-list');
     const calc = getCartCalculations();
     $('cart-item-count').textContent = String(calc.totalUnits);
@@ -3507,7 +3618,8 @@ export function mountPosEngine(): () => void {
 
     if (sess && sess.access_token && sess.user) {
       badge.textContent = cfg.autoSync !== false ? 'Real-Time ချိတ်ဆက်ပြီး' : 'ချိတ်ဆက်ပြီး';
-      badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+      badge.setAttribute('data-status', 'connected');
+      badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full border border-emerald-200 bg-emerald-100 text-emerald-700';
       authWrap.classList.add('hidden');
       syncWrap.classList.remove('hidden');
       $('sb-user-email').textContent = sess.user.email || sess.user.id;
@@ -3517,9 +3629,12 @@ export function mountPosEngine(): () => void {
       $('sb-last-sync').textContent = `နောက်ဆုံး Backup: ${lastSync}`;
     } else {
       badge.textContent = cfg.anonKey ? 'အကောင့်မဝင်ရသေး' : 'Key လိုအပ်သည်';
+      badge.setAttribute('data-status', cfg.anonKey ? 'needs-login' : 'needs-key');
       badge.className =
-        'text-[11px] font-semibold px-2 py-0.5 rounded-full ' +
-        (cfg.anonKey ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600');
+        'text-[11px] font-semibold px-2 py-0.5 rounded-full border ' +
+        (cfg.anonKey
+          ? 'border-amber-200 bg-amber-100 text-amber-800'
+          : 'border-slate-200 bg-slate-100 text-slate-700');
       authWrap.classList.remove('hidden');
       syncWrap.classList.add('hidden');
     }
@@ -3589,6 +3704,11 @@ export function mountPosEngine(): () => void {
   }
 
   function renderAll(): void {
+    if (!canShowPosShell()) {
+      syncShopIdentity();
+      clearUnauthenticatedShellDom();
+      return;
+    }
     updateHeaderAndAlerts();
     if (activeTab === 'pos') {
       renderPosCategories();
@@ -4844,6 +4964,21 @@ export function mountPosEngine(): () => void {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-select-icon-style]');
     handleIconStylePick(btn?.dataset.selectIconStyle);
   });
+  // Pre-PIN standalone icon style chooser (accessible on setup & login screens without any Settings access)
+  on(document.getElementById('btn-login-open-icon-style'), 'click', () => {
+    renderIconStylePicker();
+    openModal('modal-icon-style-public');
+  });
+  on(document.getElementById('public-icon-style-drawer'), 'click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-select-icon-style]');
+    handleIconStylePick(btn?.dataset.selectIconStyle);
+  });
+  on(document.getElementById('btn-close-public-icon-style'), 'click', () => {
+    closeModal('modal-icon-style-public');
+  });
+  on(document.getElementById('btn-done-public-icon-style'), 'click', () => {
+    closeModal('modal-icon-style-public');
+  });
   on($('theme-grid'), 'click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-select-theme]');
     if (!btn?.dataset.selectTheme) return;
@@ -4897,7 +5032,41 @@ export function mountPosEngine(): () => void {
   on(btnTabReg, 'click', () => setAuthTab('login'));
   on(btnTabCloud, 'click', () => setAuthTab('cloud'));
 
-  // First-Run Owner Setup Handler
+  // Live error clearing on first-run, forced PIN change, and login inputs
+  on(document.getElementById('first-owner-fullname'), 'input', () => {
+    setFieldError('err-first-fullname', 'first-owner-fullname');
+    clearSummaryError('first-owner-error');
+  });
+  on(document.getElementById('first-owner-username'), 'input', () => {
+    setFieldError('err-first-username', 'first-owner-username');
+    clearSummaryError('first-owner-error');
+  });
+  on(document.getElementById('first-owner-pin'), 'input', () => {
+    setFieldError('err-first-pin', 'first-owner-pin');
+    clearSummaryError('first-owner-error');
+  });
+  on(document.getElementById('first-owner-pin-confirm'), 'input', () => {
+    setFieldError('err-first-pin-confirm', 'first-owner-pin-confirm');
+    clearSummaryError('first-owner-error');
+  });
+  on(document.getElementById('force-pin-new'), 'input', () => {
+    setFieldError('err-force-pin', 'force-pin-new');
+    clearSummaryError('force-pin-error');
+  });
+  on(document.getElementById('force-pin-confirm'), 'input', () => {
+    setFieldError('err-force-pin-confirm', 'force-pin-confirm');
+    clearSummaryError('force-pin-error');
+  });
+  on(document.getElementById('login-username'), 'input', () => {
+    setFieldError('err-login-username', 'login-username');
+    clearSummaryError('login-error-msg');
+  });
+  on(document.getElementById('login-password'), 'input', () => {
+    setFieldError('err-login-pin', 'login-password');
+    clearSummaryError('login-error-msg');
+  });
+
+  // First-Run Owner Setup Handler (custom Burmese inline validation — no native English bubbles)
   on(document.getElementById('form-first-run-owner'), 'submit', async (e) => {
     e.preventDefault();
     const errEl = $('first-owner-error');
@@ -4908,28 +5077,40 @@ export function mountPosEngine(): () => void {
       return;
     }
     const shopName = (document.getElementById('first-owner-shop') as HTMLInputElement | null)?.value.trim();
-    const fullName = $input('first-owner-fullname').value.trim();
-    const username = $input('first-owner-username').value.trim().toLowerCase();
-    const pin = $input('first-owner-pin').value.trim();
-    const confirmPin = $input('first-owner-pin-confirm').value.trim();
+    const rawFullName = $input('first-owner-fullname').value;
+    const rawUsername = $input('first-owner-username').value;
+    const rawPin = $input('first-owner-pin').value;
+    const rawConfirmPin = $input('first-owner-pin-confirm').value;
 
-    if (!fullName || !username) {
-      errEl.textContent = 'ဆိုင်ရှင်အမည်နှင့် Username ထည့်ပေးပါ။';
+    const validation = validateFirstRunSetupForm({
+      fullName: rawFullName,
+      username: rawUsername,
+      pin: rawPin,
+      confirmPin: rawConfirmPin,
+    });
+    setFieldError('err-first-fullname', 'first-owner-fullname', validation.errors.fullName);
+    setFieldError('err-first-username', 'first-owner-username', validation.errors.username);
+    setFieldError('err-first-pin', 'first-owner-pin', validation.errors.pin);
+    setFieldError('err-first-pin-confirm', 'first-owner-pin-confirm', validation.errors.confirmPin);
+
+    if (!validation.ok) {
+      errEl.textContent = validation.summaryMessage;
       errEl.classList.remove('hidden');
+      const focusMap: Record<string, string> = {
+        fullName: 'first-owner-fullname',
+        username: 'first-owner-username',
+        pin: 'first-owner-pin',
+        confirmPin: 'first-owner-pin-confirm',
+      };
+      const targetId = validation.firstInvalidField ? focusMap[validation.firstInvalidField] : '';
+      if (targetId) document.getElementById(targetId)?.focus();
       return;
     }
-    const strength = validatePinStrength(pin);
-    if (!strength.ok) {
-      errEl.textContent = strength.reason || 'PIN မခိုင်မာပါ။';
-      errEl.classList.remove('hidden');
-      return;
-    }
-    if (pin !== confirmPin) {
-      errEl.textContent = 'PIN နှစ်ခု မတူညီပါ။ ပြန်လည်စစ်ဆေးပါ။';
-      errEl.classList.remove('hidden');
-      return;
-    }
-    errEl.classList.add('hidden');
+
+    const fullName = rawFullName.trim();
+    const username = rawUsername.trim().toLowerCase();
+    const pin = rawPin.trim();
+    clearSummaryError('first-owner-error');
     if (shopName) state.shop.name = shopName;
     const cred = await createPinCredential(pin);
     const ownerAcc: Account = {
@@ -4960,25 +5141,28 @@ export function mountPosEngine(): () => void {
     showToast(`ဆိုင်ရှင်အကောင့် "${fullName}" ဖန်တီးပြီးပါပြီ!`, 'success');
   });
 
-  // Forced PIN Change Handler
+  // Forced PIN Change Handler (custom Burmese inline validation)
   on(document.getElementById('form-force-pin'), 'submit', async (e) => {
     e.preventDefault();
     if (!currentUser) return;
     const errEl = $('force-pin-error');
-    const newPin = $input('force-pin-new').value.trim();
-    const confirmPin = $input('force-pin-confirm').value.trim();
-    const strength = validatePinStrength(newPin);
-    if (!strength.ok) {
-      errEl.textContent = strength.reason || 'PIN မခိုင်မာပါ။';
+    const rawNewPin = $input('force-pin-new').value;
+    const rawConfirmPin = $input('force-pin-confirm').value;
+    const validation = validateForcePinForm({
+      pin: rawNewPin,
+      confirmPin: rawConfirmPin,
+    });
+    setFieldError('err-force-pin', 'force-pin-new', validation.errors.pin);
+    setFieldError('err-force-pin-confirm', 'force-pin-confirm', validation.errors.confirmPin);
+    if (!validation.ok) {
+      errEl.textContent = validation.summaryMessage;
       errEl.classList.remove('hidden');
+      const targetId = validation.firstInvalidField === 'confirmPin' ? 'force-pin-confirm' : 'force-pin-new';
+      document.getElementById(targetId)?.focus();
       return;
     }
-    if (newPin !== confirmPin) {
-      errEl.textContent = 'PIN အသစ် နှစ်ခု မတူညီပါ။';
-      errEl.classList.remove('hidden');
-      return;
-    }
-    errEl.classList.add('hidden');
+    const newPin = rawNewPin.trim();
+    clearSummaryError('force-pin-error');
     const cred = await createPinCredential(newPin);
     currentUser.pinHash = cred.pinHash;
     currentUser.pinSalt = cred.pinSalt;
@@ -5012,6 +5196,12 @@ export function mountPosEngine(): () => void {
     }
     const u = $input('owner-approval-username').value.trim().toLowerCase();
     const p = $input('owner-approval-pin').value.trim();
+    if (!u || !p) {
+      errEl.textContent = !u ? 'ဆိုင်ရှင် Username ဖြည့်သွင်းပေးပါ။' : 'ဆိုင်ရှင် PIN ဖြည့်သွင်းပေးပါ။';
+      errEl.classList.remove('hidden');
+      document.getElementById(!u ? 'owner-approval-username' : 'owner-approval-pin')?.focus();
+      return;
+    }
     const ownerAcc = state.accounts.find((a) => a.username.toLowerCase() === u && a.role === 'owner');
     const verified = ownerAcc ? await verifyAccountPin(ownerAcc, p) : { ok: false, legacy: false, weak: false };
     if (!ownerAcc || !verified.ok) {
@@ -5037,14 +5227,41 @@ export function mountPosEngine(): () => void {
     if (cb) cb(ownerAcc);
   });
 
-  on($('btn-toggle-login-pw'), 'click', () => {
-    const inp = $input('login-password');
-    inp.type = inp.type === 'password' ? 'text' : 'password';
-  });
+  function bindPinVisibilityToggle(btnId: string, inputId: string, labelName: string): void {
+    const btn = document.getElementById(btnId) as HTMLButtonElement | null;
+    if (!btn) return;
+    on(btn, 'click', () => {
+      const inp = document.getElementById(inputId) as HTMLInputElement | null;
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+      btn.setAttribute('aria-label', `${labelName} ${show ? 'ဖွက်ရန်' : 'ပြရန်'}`);
+      btn.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+      renderLucideIcons();
+    });
+  }
+  bindPinVisibilityToggle('btn-toggle-login-pw', 'login-password', 'PIN');
+  bindPinVisibilityToggle('btn-toggle-first-pin', 'first-owner-pin', 'ဆိုင်ရှင် PIN');
+  bindPinVisibilityToggle('btn-toggle-first-pin-confirm', 'first-owner-pin-confirm', 'PIN အတည်ပြုချက်');
+  bindPinVisibilityToggle('btn-toggle-force-pin', 'force-pin-new', 'PIN အသစ်');
+  bindPinVisibilityToggle('btn-toggle-force-pin-confirm', 'force-pin-confirm', 'PIN အသစ် အတည်ပြုချက်');
   on(formLogin, 'submit', async (e) => {
     e.preventDefault();
     const errEl = $('login-error-msg');
-    const res = await loginWithCredentials($input('login-username').value, $input('login-password').value);
+    const rawUser = $input('login-username').value;
+    const rawPin = $input('login-password').value;
+    const validation = validateLoginForm({ username: rawUser, pin: rawPin });
+    setFieldError('err-login-username', 'login-username', validation.errors.username);
+    setFieldError('err-login-pin', 'login-password', validation.errors.pin);
+    if (!validation.ok) {
+      errEl.textContent = validation.summaryMessage;
+      errEl.classList.remove('hidden');
+      const targetId = validation.firstInvalidField === 'pin' ? 'login-password' : 'login-username';
+      document.getElementById(targetId)?.focus();
+      return;
+    }
+    const res = await loginWithCredentials(rawUser, rawPin);
     if (!res.ok) {
       if (res.lockedSec && res.lockedSec > 0) {
         errEl.classList.add('hidden');
@@ -5053,7 +5270,7 @@ export function mountPosEngine(): () => void {
         errEl.classList.remove('hidden');
       }
     } else {
-      errEl.classList.add('hidden');
+      clearSummaryError('login-error-msg');
     }
   });
   on(formReg, 'submit', (e) => {
@@ -5189,6 +5406,13 @@ export function mountPosEngine(): () => void {
     if (sDrawer) sDrawer.classList.add('hidden');
     if (sToggle) sToggle.setAttribute('aria-expanded', 'false');
     if (sChev) sChev.classList.remove('rotate-180');
+    // Keep Supabase URL/Key Advanced panel collapsed by default on every open
+    const sbAdv = document.getElementById('sb-advanced-panel');
+    const sbAdvBtn = document.getElementById('btn-sb-advanced-toggle');
+    const sbAdvChev = document.getElementById('sb-advanced-chevron');
+    if (sbAdv) sbAdv.classList.add('hidden');
+    if (sbAdvBtn) sbAdvBtn.setAttribute('aria-expanded', 'false');
+    if (sbAdvChev) sbAdvChev.classList.remove('rotate-180');
     openModal('modal-backup');
   }
 
@@ -5612,6 +5836,16 @@ export function mountPosEngine(): () => void {
   });
 
   // Supabase Backup & Real-Time Events (Owner Only)
+  on(document.getElementById('btn-sb-advanced-toggle'), 'click', () => {
+    const panel = document.getElementById('sb-advanced-panel');
+    const btn = document.getElementById('btn-sb-advanced-toggle');
+    const chev = document.getElementById('sb-advanced-chevron');
+    if (!panel || !btn) return;
+    const willOpen = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (chev) chev.classList.toggle('rotate-180', willOpen);
+  });
   on($('btn-sb-toggle-key'), 'click', () => {
     if (!requireOwner('Supabase Key ကြည့်ရှုခြင်း')) return;
     const inp = $input('sb-anon-key-input');
@@ -5623,6 +5857,10 @@ export function mountPosEngine(): () => void {
     const anonKey = $input('sb-anon-key-input').value.trim();
     if (!url.startsWith('https://')) {
       setSbFeedback('URL သည် https:// ဖြင့် စရပါမည်', 'error');
+      return;
+    }
+    if (isForbiddenSupabaseKey(anonKey)) {
+      setSbFeedback('service_role / secret key ကို လုံးဝ မထည့်ပါနှင့်။ Anon / Publishable key သာ သုံးပါ။', 'error');
       return;
     }
     saveSbConfig({ url, anonKey });
@@ -5782,13 +6020,31 @@ export function mountPosEngine(): () => void {
 
   // Cloud Login screen
   on($('btn-login-sb-cfg-toggle'), 'click', () => {
-    $('login-sb-key-box').classList.toggle('hidden');
-    $input('login-sb-anon-key').value = getSbConfig().anonKey || '';
+    const box = $('login-sb-key-box');
+    const btn = $('btn-login-sb-cfg-toggle');
+    const chev = document.getElementById('login-sb-chevron');
+    const willOpen = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (chev) chev.classList.toggle('rotate-180', willOpen);
+    const cfg = getSbConfig();
+    const urlInp = document.getElementById('login-sb-url-input') as HTMLInputElement | null;
+    if (urlInp) urlInp.value = cfg.url || SUPABASE_DEFAULT_URL;
+    $input('login-sb-anon-key').value = cfg.anonKey || '';
   });
   on($('btn-login-sb-save-key'), 'click', () => {
+    const urlInp = document.getElementById('login-sb-url-input') as HTMLInputElement | null;
+    const url = (urlInp?.value || '').trim().replace(/\/+$/, '') || getSbConfig().url || SUPABASE_DEFAULT_URL;
     const anonKey = $input('login-sb-anon-key').value.trim();
-    const cfg = getSbConfig();
-    saveSbConfig({ url: cfg.url || SUPABASE_DEFAULT_URL, anonKey });
+    if (!url.startsWith('https://')) {
+      setLoginCloudMsg('Supabase URL သည် https:// ဖြင့် စရပါမည်', 'error');
+      return;
+    }
+    if (isForbiddenSupabaseKey(anonKey)) {
+      setLoginCloudMsg('service_role / secret key ကို လုံးဝ မထည့်ပါနှင့်။ Anon / Publishable key သာ သုံးပါ။', 'error');
+      return;
+    }
+    saveSbConfig({ url, anonKey });
     renderSupabaseUI();
     setLoginCloudMsg(
       anonKey ? 'Anon Public Key သိမ်းပြီးပါပြီ — အခု အကောင့်ဝင်နိုင်ပါပြီ' : 'Anon Public Key ထည့်ပေးပါ',
@@ -5924,6 +6180,7 @@ export function mountPosEngine(): () => void {
         'modal-held', 'modal-qr', 'modal-shift', 'modal-credit',
         'modal-expenses', 'modal-stock-adj', 'modal-purchases',
         'modal-batches', 'modal-return', 'modal-reorder', 'modal-notifications',
+        'modal-icon-style-public',
       ].forEach(closeModal);
     } else if (
       ke.key === '/' &&
@@ -5957,7 +6214,9 @@ export function mountPosEngine(): () => void {
   applyIconStyle(iconStyle, false);
   applyTheme(state.theme || 'emerald', false);
   updateAuthUI();
-  switchTab('pos');
+  if (canShowPosShell()) {
+    switchTab('pos');
+  }
   renderSupabaseUI();
   if (getSbSession()) {
     void realtimeSync.connect();

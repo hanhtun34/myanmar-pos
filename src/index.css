@@ -254,6 +254,96 @@
   color: #111827 !important;
 }
 
+/* Explicit Readable Input Placeholders Across All 8 Themes */
+input::placeholder,
+textarea::placeholder {
+  color: #64748b !important;
+  opacity: 1 !important;
+}
+[data-theme="royal-blue"] input::placeholder,
+[data-theme="royal-blue"] textarea::placeholder {
+  color: #475569 !important;
+}
+[data-theme="warm-amber"] input::placeholder,
+[data-theme="warm-amber"] textarea::placeholder {
+  color: #57534e !important;
+}
+[data-theme="rose-ruby"] input::placeholder,
+[data-theme="rose-ruby"] textarea::placeholder {
+  color: #6b7280 !important;
+}
+[data-theme="violet-indigo"] input::placeholder,
+[data-theme="violet-indigo"] textarea::placeholder {
+  color: #5b5e8a !important;
+}
+[data-theme="teal-ocean"] input::placeholder,
+[data-theme="teal-ocean"] textarea::placeholder {
+  color: #4b7470 !important;
+}
+[data-theme="dark-midnight"] input::placeholder,
+[data-theme="dark-midnight"] textarea::placeholder {
+  color: #cbd5e1 !important;
+  opacity: 1 !important;
+}
+[data-theme="dark-gold"] input::placeholder,
+[data-theme="dark-gold"] textarea::placeholder {
+  color: #d6d3d1 !important;
+  opacity: 1 !important;
+}
+
+/* Dark-Aware Supabase Status Pill & Badge Contrast */
+[data-theme="dark-midnight"] #sb-status-badge,
+[data-theme="dark-gold"] #sb-status-badge,
+[data-theme="dark-midnight"] #btn-header-sync-status,
+[data-theme="dark-gold"] #btn-header-sync-status {
+  border-width: 1px;
+  border-style: solid;
+}
+[data-theme="dark-midnight"] #sb-status-badge[data-status="connected"],
+[data-theme="dark-gold"] #sb-status-badge[data-status="connected"],
+[data-theme="dark-midnight"] #btn-header-sync-status[data-status="synced"],
+[data-theme="dark-gold"] #btn-header-sync-status[data-status="synced"] {
+  background-color: rgba(16, 185, 129, 0.22) !important;
+  color: #6ee7b7 !important;
+  border-color: rgba(52, 211, 153, 0.45) !important;
+}
+[data-theme="dark-midnight"] #sb-status-badge[data-status="needs-login"],
+[data-theme="dark-gold"] #sb-status-badge[data-status="needs-login"],
+[data-theme="dark-midnight"] #btn-header-sync-status[data-status="offline"],
+[data-theme="dark-gold"] #btn-header-sync-status[data-status="offline"],
+[data-theme="dark-midnight"] #btn-header-sync-status[data-status="pending"],
+[data-theme="dark-gold"] #btn-header-sync-status[data-status="pending"] {
+  background-color: rgba(245, 158, 11, 0.22) !important;
+  color: #fde68a !important;
+  border-color: rgba(251, 191, 36, 0.45) !important;
+}
+[data-theme="dark-midnight"] #btn-header-sync-status[data-status="syncing"],
+[data-theme="dark-gold"] #btn-header-sync-status[data-status="syncing"] {
+  background-color: rgba(59, 130, 246, 0.24) !important;
+  color: #93c5fd !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+}
+[data-theme="dark-midnight"] #btn-header-sync-status[data-status="error"],
+[data-theme="dark-gold"] #btn-header-sync-status[data-status="error"] {
+  background-color: rgba(244, 63, 94, 0.24) !important;
+  color: #fda4af !important;
+  border-color: rgba(251, 113, 133, 0.45) !important;
+}
+[data-theme="dark-midnight"] #sb-status-badge[data-status="needs-key"],
+[data-theme="dark-gold"] #sb-status-badge[data-status="needs-key"],
+[data-theme="dark-midnight"] #btn-header-sync-status[data-status="disconnected"],
+[data-theme="dark-gold"] #btn-header-sync-status[data-status="disconnected"] {
+  background-color: #334155 !important;
+  color: #f1f5f9 !important;
+  border-color: #64748b !important;
+}
+[data-theme="dark-midnight"] .cloud-host-banner,
+[data-theme="dark-gold"] .cloud-host-banner {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(52, 211, 153, 0.4) !important;
+  color: #d1fae5 !important;
+}
+
 /* Custom subtle scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }

@@ -14,6 +14,7 @@ import {
   verifyAccountPin,
 } from './security';
 import { createDefaultAccounts } from './posData';
+import { isForbiddenSupabaseKey } from './supabaseSync';
 import type { Account } from './posTypes';
 
 test('fresh install creates zero hardcoded default accounts', () => {
@@ -127,4 +128,18 @@ test('isUuidLike validates Supabase user IDs strictly', () => {
   assert.equal(isUuidLike('550e8400-e29b-41d4-a716-446655440000'), true);
   assert.equal(isUuidLike('not-a-uuid'), false);
   assert.equal(isUuidLike(''), false);
+});
+
+test('isForbiddenSupabaseKey blocks service_role and secret keys while allowing publishable/anon keys', () => {
+  const b64url = (obj: object) =>
+    Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+  const anonJwt = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ role: 'anon' })}.sig`;
+  const serviceJwt = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ role: 'service_role' })}.sig`;
+
+  assert.equal(isForbiddenSupabaseKey(''), false);
+  assert.equal(isForbiddenSupabaseKey('sb_publishable_examplePublicKey123'), false);
+  assert.equal(isForbiddenSupabaseKey(anonJwt), false);
+  assert.equal(isForbiddenSupabaseKey('sb_secret_exampleSecretKey123'), true);
+  assert.equal(isForbiddenSupabaseKey('my_service_role_token'), true);
+  assert.equal(isForbiddenSupabaseKey(serviceJwt), true);
 });
